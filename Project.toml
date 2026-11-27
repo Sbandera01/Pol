@@ -1,0 +1,15 @@
+name = "Pol"
+uuid = "72797da2-aacf-4914-bbe9-11e89dfd779c"
+authors = ["Pol"]
+version = "0.1.0"
+
+[deps]
+
+[compat]
+julia = "1.11"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]
