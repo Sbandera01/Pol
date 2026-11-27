@@ -50,9 +50,18 @@ struct Solution
 end
 
 Solution(routes::Vector{Vector{Int32}}) = Solution(routes, Int32[])
+Solution(routes::AbstractVector{<:AbstractVector{<:Integer}}) =
+    Solution(Vector{Int32}[Int32.(r) for r in routes])
+Solution() = Solution(Vector{Vector{Int32}}(), Int32[])
 
 Base.:(==)(a::Solution, b::Solution) =
     a.routes == b.routes && a.unassigned == b.unassigned
+
+Base.show(io::IO, inst::Instance) =
+    print(io, "Instance(\"$(inst.name)\", n=$(inst.n), K=$(inst.vehicles), cap=$(inst.cap[1]))")
+
+Base.show(io::IO, sol::Solution) =
+    print(io, "Solution($(length(sol.routes)) rutas, $(length(sol.unassigned)) sin asignar)")
 
 """
     make_instance(; name, xy, demand, tw, service, cap, vehicles, weight, horizon, scale)
