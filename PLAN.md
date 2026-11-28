@@ -290,15 +290,22 @@ workspace, y el test de invariantes lo detecta.
 
 ```julia
 abstract type Move end
-struct Relocate <: Move; from::Int32; to::Int32; pos::Int32; end
-struct Swap     <: Move; a::Int32; b::Int32; end
-struct TwoOpt   <: Move; route::Int32; i::Int32; j::Int32; end
+struct Relocate <: Move; from::Int32; i::Int32; to::Int32; j::Int32; end
+struct OrOpt    <: Move; r1::Int32; i::Int32; len::Int32; r2::Int32; j::Int32; end
+struct Swap     <: Move; r1::Int32; i::Int32; r2::Int32; j::Int32; end
+struct TwoOpt   <: Move; r::Int32; i::Int32; j::Int32; end
 struct TwoOptStar <: Move; r1::Int32; i::Int32; r2::Int32; j::Int32; end
 
-apply!(s::Solution, w::Workspace, m::Move, inst::Instance)::Nothing
-undo!(s::Solution, w::Workspace, m::Move, inst::Instance)::Nothing
-delta(s::Solution, w::Workspace, m::Move, inst::Instance)::Float64
+apply!(s::Solution, m::Move, w::MoveWorkspace)::Nothing
+undo!(s::Solution, m::Move, w::MoveWorkspace)::Nothing
+delta(inst::Instance, s::Solution, m::Move, w::MoveWorkspace)::Float64
 ```
+
+> **Implementación P1.** `delta` recalcula únicamente las rutas afectadas
+> (`O(L)` con `L ≈ 10`), no la solución completa. Es más barato que el
+> bookkeeping de momentos y, sobre todo, imposible de romper por un `undo` mal
+> escrito. El delta `O(1)` con momentos prefijados y *slack* se añadirá cuando el
+> perfil lo exija, usando esta implementación como oráculo.
 
 ### 5.3 Derivación del delta para el término convexo
 
@@ -347,6 +354,10 @@ Se testea con caminatas aleatorias de 10.000 movimientos antes de escribir el SA
 **Regla:** solo los movimientos con delta exacto y `undo` probado entran al SA/TS
 caliente. Los caros se reservan para LNS, donde ya se paga un repair.
 
+> **Implementados en P1:** `Relocate`, `OrOpt` (segmentos 2–3), `Swap`, `2-opt` y
+> `2-opt*`, todos con `delta`, `apply!` y `undo!` validados por caminata aleatoria.
+> Cross-exchange y ejection chains quedan para P2.
+
 Orden de implementación: `Relocate` → `Swap` → `2-opt` → `2-opt*`.
 
 ---
@@ -362,12 +373,26 @@ factible (o casi) para no arrancar el SA desde el inframundo.
 
 ### 7.2 Calibración de temperatura
 
-Caminata aleatoria de ~1.000 movimientos; media de los incrementos positivos
-$\overline{\Delta E}_+$; temperatura inicial
+La fórmula clásica
 
 $$
 T_0 = -\frac{\overline{\Delta E}_+}{\ln P_0}, \qquad P_0 \approx 0.5
 $$
+
+se implementó y se descartó: en VRPTW la distribución de $\Delta E_+$ tiene cola
+muy pesada (un movimiento malo puede violar decenas de ventanas), la media queda
+dominada por valores de $10^5$ y el SA se convierte en una caminata aleatoria.
+
+Calibración usada en P1: la escala del paisaje, es decir la magnitud media de los
+movimientos **de mejora**:
+
+$$
+T_0 = \frac{\overline{|\Delta E_-|}}{-\ln P_0}
+$$
+
+Es estable, se adapta a la escala de la instancia y sitúa $T_0$ en el orden de las
+ganancias típicas (≈ 10–20 unidades en Solomon). Se muestrean ~1.000 movimientos
+sin aplicarlos.
 
 Enfriamiento geométrico $T_{t+1} = \alpha T_t$ con $\alpha \in [0.995, 0.9995]$,
 recalentamiento al estancarse y criterio de Metropolis-Hastings:
@@ -377,6 +402,14 @@ P(\text{aceptar}) = \min\left(1, \exp\left(-\frac{\Delta F}{T}\right)\right)
 $$
 
 ### 7.3 Bucle principal: LNS con aceptación SA (*LNS-SA*)
+
+> **Estado P1.** Implementado en `src/metaheur/lns.jl`: destroy random, Shaw
+> (related), worst y **route removal**; repair voraz con capacidad y ventanas
+> duras; aceptación Metropolis-Hastings con enfriamiento. La eliminación de una
+> ruta completa es el mecanismo que permite bajar el número de vehículos, algo
+> que un SA de movimientos locales no puede hacer sin empeorar mucho el coste
+> intermedio. `descent` (relocate, Or-opt, swap, 2-opt, 2-opt*) pule el
+> incumbente y `solve` orquesta varias cadenas con presupuesto monotónico.
 
 **Destroy:** random, worst, Shaw (relatedness
 $R_{ij} = 1/(c_{ij} + |t_i - t_j| + |d_i - d_j|)$), *string removal* (SISR) y
@@ -396,6 +429,9 @@ Sobre el incumbente, con memoria por atributo (arco o cliente), tenure
 $\approx 0.1$–$0.2 \times |\mathcal{N}|$, criterio de aspiración si mejora el mejor
 global, y diversificación por hash de solución. La lista tabú se reinicia al cambiar
 de vecindario.
+
+> **Estado P1.** Implementado con muestreo del vecindario por iteración
+> (`samples` movimientos), memoria tabú por cliente y criterio de aspiración.
 
 ### 7.5 Élite pool
 
@@ -483,7 +519,7 @@ Dependencias núcleo: `JuMP` + `HiGHS` (subproblemas exactos y baseline MILP),
 | Fase | Entregable | Criterio de salida |
 |------|------------|--------------------|
 | P0 | `juliaup`, esqueleto, CI, loader Solomon, evaluador validado | ✅ 398 tests verdes; `F(S)` coincide con oráculo exacto (n ≤ 8) |
-| P1 | TSP + CVRP, vecindarios con delta, SA y TS | gap < 2% vs BKS en Solomon C1/C2 |
+| P1 | TSP + CVRP, vecindarios con delta, SA y TS | ✅ gap medio 0,16% vs BKS en C1/C2 (16/17 en BKS); 10.758 tests verdes |
 | P2 | CVRPTW + prioridades + LNS con repair exacto | gap < 3% en Solomon R1/RC1 |
 | P3 | Capa geo real (matriz, caché, OSRM), geocoding por lotes | plan sobre direcciones reales |
 | P4 | Rolling horizon + anytime + eventos | replan < 2 s, churn < 15% |

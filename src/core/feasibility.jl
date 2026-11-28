@@ -62,7 +62,7 @@ Ventanas duras: ninguna llegada puede superar `due`.
 """
 function is_time_feasible(inst::Instance, sol::Solution)
     for route in sol.routes
-        evaluate_route(inst, route).penalty <= 1e-9 || return false
+        evaluate_route(inst, route).lateness <= 1e-9 || return false
     end
     return true
 end
